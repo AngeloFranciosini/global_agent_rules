@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""Coordination helper for coding agents on this machine (see ~/agent_rules/GLOBAL.md).
+
+  agentctl context [DIR]              project, applicable rules, tmp dir, other live agents, claims
+  agentctl rules [DIR]                print the contents of the ~/agent_rules files that apply to DIR
+  agentctl claim FEATURE [NOTE]       claim a feature/branch for the calling agent
+  agentctl release FEATURE            drop a claim
+  agentctl worktree BRANCH [--base REF]  create (or reuse) a worktree under <level>/tmp/<repo>/worktrees
+  agentctl cleanup BRANCH             remove that worktree, delete the branch if merged, release claims
+  agentctl gc                         drop dead claims, list tmp worktrees nobody is using
+  agentctl hook session|subagent|worktree-create|worktree-remove|pre-tool|agy-session  (agent hooks, JSON on stdin)
+"""
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+RULES_ROOT = HOME / "agent_rules"
+LEVELS = ("work_projects", "personal_projects")  # the folders under ~ that hold your repos
+AGENT_RE = re.compile(r"(?:^|[/@])(claude|codex|gemini|copilot|agy|antigravity)(?:[-._/]|$)")
+SCRATCHPAD_RE = re.compile(r"/tmp/claude-\d+/")  # Claude Code's per-session scratchpad root
+
+
+def git(path, *args, check=False):
+    r = subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True)
+    if check and r.returncode:
+        sys.exit(r.stderr.strip() or f"git {' '.join(args)} failed")
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def project_of(path):
+    """Map any dir (repo, subdir, worktree, tmp dir) to (level, repo, main_root, subpath, branch)."""
+    path = Path(path).resolve()
+    top = git(path, "rev-parse", "--show-toplevel")
+    branch = git(path, "branch", "--show-current") if top else None
+    root, sub = path, Path()
+    if top:
+        common = git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        root = Path(common).parent if common and common.endswith("/.git") else Path(top)
+        sub = path.relative_to(top)
+    try:
+        rel = root.relative_to(HOME).parts
+    except ValueError:
+        return None
+    if len(rel) < 2 or rel[0] not in LEVELS:
+        return None
+    level, repo = rel[0], rel[1]
+    if repo == "tmp":  # non-git dir inside <level>/tmp/<repo>/...
+        if len(rel) < 3:
+            return None
+        repo, sub = rel[2], Path()
+    elif not top:
+        sub = Path(*rel[2:]) if len(rel) > 2 else Path()
+    return {"level": level, "repo": repo, "root": HOME / level / repo, "sub": sub, "branch": branch}
+
+
+def rules_files(p):
+    parts = [p["level"], p["repo"], *p["sub"].parts]
+    out = [RULES_ROOT / "GLOBAL.md"]
+    for i in range(1, len(parts) + 1):
+        f = RULES_ROOT.joinpath(*parts[:i], "RULES.md")
+        if f.is_file():
+            out.append(f)
+    return out
+
+
+def tmp_dir(p):
+    return HOME / p["level"] / "tmp" / p["repo"]
+
+
+# ---------- processes ----------
+
+def proc(pid):
+    try:
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        ppid = int(stat.rsplit(")", 1)[1].split()[1])
+        return [a.decode(errors="replace") for a in argv if a], ppid
+    except (OSError, IndexError, ValueError):
+        return None, None
+
+
+def agent_name(argv):
+    if not argv:
+        return None
+    for a in argv[:2]:
+        if a.startswith("-"):
+            break
+        m = AGENT_RE.search(a)
+        if m:
+            return m.group(1)
+    return None
+
+
+def own_agent_pid():
+    pid = os.getpid()
+    while pid > 1:
+        argv, ppid = proc(pid)
+        if argv is None:
+            return None
+        if agent_name(argv):
+            return pid
+        pid = ppid
+    return None
+
+
+def live_agents():
+    agents = {}
+    for d in Path("/proc").iterdir():
+        if d.name.isdigit():
+            argv, ppid = proc(d.name)
+            name = agent_name(argv)
+            if name:
+                agents[int(d.name)] = (name, ppid)
+    out = []
+    for pid, (name, ppid) in agents.items():
+        if ppid in agents:  # child of an agent (MCP server, helper): count the parent only
+            continue
+        try:
+            cwd = os.readlink(f"/proc/{pid}/cwd")
+            started = datetime.datetime.fromtimestamp(Path(f"/proc/{pid}").stat().st_mtime)
+        except OSError:
+            continue
+        out.append({"pid": pid, "agent": name, "cwd": cwd, "since": started.strftime("%m-%d %H:%M")})
+    return out
+
+
+def alive(pid):
+    argv, _ = proc(pid)
+    return bool(agent_name(argv))
+
+
+# ---------- claims ----------
+
+def slug(s):
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", s).strip("-")
+
+
+def claims(p):
+    d = tmp_dir(p) / "claims"
+    out = []
+    for f in sorted(d.glob("*.json")) if d.is_dir() else []:
+        try:
+            c = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        c["_file"], c["_alive"] = f, alive(c.get("pid", 0))
+        out.append(c)
+    return out
+
+
+def need_project(d="."):
+    p = project_of(d)
+    if not p:
+        sys.exit(f"agentctl: {Path(d).resolve()} is not under ~/work_projects or ~/personal_projects")
+    return p
+
+
+# ---------- commands ----------
+
+def context_text(d=".", me=None):
+    p = project_of(d)
+    if not p:
+        return (f"agentctl: {Path(d).resolve()} is outside ~/work_projects and ~/personal_projects; "
+                "only ~/agent_rules/GLOBAL.md applies.")
+    me = me or own_agent_pid()
+    lines = [f"Project: {p['level']}/{p['repo']}  (main checkout {p['root']})",
+             f"Branch here: {p['branch'] or '-'}",
+             f"Tmp dir: {tmp_dir(p)}  (worktrees/, claims/, one dir per task)",
+             f"  Every temp file goes in {tmp_dir(p)}/<task-slug>/, never in the harness's session scratchpad "
+             "(/tmp/claude-*): GLOBAL.md section 2 overrides the harness on this, and writes there are blocked.",
+             "Rules that apply (tracked repo rules win over these on conflict):"]
+    lines += [f"  {f}" for f in rules_files(p)]
+    others = []
+    for a in live_agents():
+        if a["pid"] == me:
+            continue
+        q = project_of(a["cwd"]) if Path(a["cwd"]).exists() else None
+        if q and (q["level"], q["repo"]) == (p["level"], p["repo"]):
+            same = q["branch"] and q["branch"] == p["branch"]
+            others.append(f"  pid {a['pid']} {a['agent']} since {a['since']}  branch {q['branch'] or '-'}  "
+                          f"cwd {a['cwd']}" + ("   <-- SAME BRANCH" if same else ""))
+    lines.append("Other live agents in this project:" if others else "Other live agents in this project: none")
+    lines += others
+    cs = claims(p)
+    lines.append("Claims:" if cs else "Claims: none")
+    for c in cs:
+        state = "live" if c["_alive"] else "DEAD (pid gone; agentctl gc removes it)"
+        lines.append(f"  {c['feature']}: {c['agent']} pid {c['pid']} [{state}] branch {c.get('branch') or '-'}"
+                     f"  {c.get('note', '')}")
+    return "\n".join(lines)
+
+
+def cmd_rules(d=".", skip_global=False):
+    p = project_of(d)
+    files = rules_files(p) if p else [RULES_ROOT / "GLOBAL.md"]
+    return "\n\n".join(f"===== {f} =====\n{f.read_text()}" for f in files
+                       if not (skip_global and f.name == "GLOBAL.md"))
+
+
+def cmd_claim(feature, note=""):
+    p = need_project()
+    pid = own_agent_pid()
+    if not pid:
+        sys.exit("agentctl: no agent process found among my ancestors; run this from inside an agent session")
+    for c in claims(p):
+        if c["feature"] == feature and c["_alive"] and c["pid"] != pid:
+            sys.exit(f"agentctl: '{feature}' is claimed by live {c['agent']} pid {c['pid']} ({c.get('note', '')}). "
+                     "Pick another feature/branch or ask the user.")
+    d = tmp_dir(p) / "claims"
+    d.mkdir(parents=True, exist_ok=True)
+    argv, _ = proc(pid)
+    rec = {"feature": feature, "agent": agent_name(argv), "pid": pid, "branch": p["branch"],
+           "cwd": str(Path.cwd()), "note": note, "started": datetime.datetime.now().isoformat(timespec="minutes")}
+    (d / f"{slug(feature)}.json").write_text(json.dumps(rec, indent=1))
+    print(f"claimed {feature} for {rec['agent']} pid {pid}")
+
+
+def cmd_release(feature, p=None):
+    p = p or need_project()
+    f = tmp_dir(p) / "claims" / f"{slug(feature)}.json"
+    if f.exists():
+        f.unlink()
+        print(f"released {feature}")
+
+
+def worktree_path(p, name):
+    return tmp_dir(p) / "worktrees" / slug(name.replace("/", "--"))
+
+
+def cmd_worktree(branch, base=None, d="."):
+    p = need_project(d)
+    path = worktree_path(p, branch)
+    if path.exists():
+        print(path)
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    root = p["root"]
+    if git(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}") is not None:
+        args = ["worktree", "add", str(path), branch]
+    else:
+        args = ["worktree", "add", "-b", branch, str(path), base or "HEAD"]
+    r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(r.stderr.strip())
+    print(path)
+    return path
+
+
+def cmd_cleanup(branch, d="."):
+    p = need_project(d)
+    path = worktree_path(p, branch)
+    root = p["root"]
+    if path.exists():
+        r = subprocess.run(["git", "-C", str(root), "worktree", "remove", str(path)], capture_output=True, text=True)
+        if r.returncode:
+            sys.exit(f"agentctl: {r.stderr.strip()}\nCommit, stash or discard the changes first (never someone else's).")
+        print(f"removed worktree {path}")
+    git(root, "worktree", "prune")
+    r = subprocess.run(["git", "-C", str(root), "branch", "-d", branch], capture_output=True, text=True)
+    print(f"deleted branch {branch}" if r.returncode == 0 else f"kept branch {branch}: {r.stderr.strip()}")
+    for c in claims(p):
+        if c["feature"] in (branch, slug(branch)) or c.get("branch") == branch:
+            c["_file"].unlink()
+            print(f"released claim {c['feature']}")
+
+
+def cmd_gc():
+    live = live_agents()
+    for level in LEVELS:
+        base = HOME / level / "tmp"
+        for repo_tmp in sorted(base.iterdir()) if base.is_dir() else []:
+            p = {"level": level, "repo": repo_tmp.name}
+            for c in claims(p):
+                if not c["_alive"]:
+                    c["_file"].unlink()
+                    print(f"removed dead claim {level}/{repo_tmp.name}: {c['feature']} (pid {c['pid']})")
+            wt = repo_tmp / "worktrees"
+            for w in sorted(wt.iterdir()) if wt.is_dir() else []:
+                users = [a for a in live if a["cwd"].startswith(str(w))]
+                if not users:
+                    b = git(w, "branch", "--show-current") or "detached"
+                    dirty = bool(git(w, "status", "--porcelain"))
+                    print(f"unused worktree {w}  branch {b}{'  (uncommitted changes)' if dirty else ''}")
+
+
+# ---------- agent hooks (Claude Code & Antigravity) ----------
+
+def hook(kind):
+    raw = sys.stdin.read().strip() if not sys.stdin.isatty() else ""
+    data = json.loads(raw) if raw else {}
+    cwd = data.get("cwd") or (data.get("workspacePaths") or [None])[0] or os.getcwd()
+    if kind in ("session", "subagent", "agy-session"):
+        me = own_agent_pid()  # for a subagent this is the parent session, its orchestrator
+        ctx = context_text(cwd, me)
+        rules = cmd_rules(cwd, skip_global=True)
+        text = f"{ctx}\n\n{rules}" if rules else ctx
+        if kind == "agy-session":
+            print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": text}}]}))
+            return
+        if kind == "subagent":
+            text = ("Global rules: ~/agent_rules/GLOBAL.md (already in your CLAUDE.md). "
+                    "Project context for this subagent:\n" + text)
+        event = "SessionStart" if kind == "session" else "SubagentStart"
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}))
+    elif kind == "pre-tool":
+        # Refuse writes to the session scratchpad inside managed projects (GLOBAL.md section 2).
+        p = project_of(cwd) if Path(cwd).exists() else None
+        if not p:
+            return
+        inp = data.get("tool_input") or {}
+        target = inp.get("command") if data.get("tool_name") == "Bash" else (
+            inp.get("file_path") or inp.get("notebook_path"))
+        if not target or not SCRATCHPAD_RE.search(str(target)):
+            return
+        reason = (f"Temp files go in {tmp_dir(p)}/<task-slug>/ (worktrees in {tmp_dir(p)}/worktrees/), "
+                  "not in the session scratchpad (GLOBAL.md section 2). Redo this there. "
+                  "To read a file the harness put in the scratchpad, use the Read tool.")
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                 "permissionDecisionReason": reason}}))
+    elif kind == "worktree-create":
+        name = data.get("name") or "agent"
+        p = project_of(cwd)
+        if not p:  # outside managed tree: mimic Claude Code's default location
+            top = git(cwd, "rev-parse", "--show-toplevel")
+            if not top:
+                sys.exit("agentctl: not in a git repo")
+            path = Path(top) / ".claude" / "worktrees" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            r = subprocess.run(["git", "-C", top, "worktree", "add", "-b", f"worktree-{name}", str(path), "HEAD"],
+                               capture_output=True, text=True)
+            if r.returncode:
+                sys.exit(r.stderr.strip())
+        else:
+            branch = f"worktree-{name}"
+            path = worktree_path(p, branch)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            head = git(cwd, "rev-parse", "HEAD") or "HEAD"
+            r = subprocess.run(["git", "-C", str(p["root"]), "worktree", "add", "-b", branch, str(path), head],
+                               capture_output=True, text=True)
+            if r.returncode:
+                sys.exit(r.stderr.strip())
+        print(path)
+    elif kind == "worktree-remove":
+        path = data.get("worktree_path")
+        if path and Path(path).exists():
+            common = git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+            branch = git(path, "branch", "--show-current")
+            if not common:
+                return
+            root = str(Path(common).parent)
+            # No --force: a worktree with uncommitted changes stays, and the hook reports failure.
+            r = subprocess.run(["git", "-C", root, "worktree", "remove", path], capture_output=True, text=True)
+            if r.returncode:
+                sys.exit(r.stderr.strip())
+            if branch and branch.startswith("worktree-"):
+                git(root, "branch", "-d", branch)  # only if merged; unmerged work is kept
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return
+    cmd, args = argv[0], argv[1:]
+    if cmd == "context":
+        print(context_text(args[0] if args else "."))
+    elif cmd == "rules":
+        print(cmd_rules(args[0] if args else "."))
+    elif cmd == "claim" and args:
+        cmd_claim(args[0], " ".join(args[1:]))
+    elif cmd == "release" and args:
+        cmd_release(args[0])
+    elif cmd == "worktree" and args:
+        base = args[args.index("--base") + 1] if "--base" in args else None
+        cmd_worktree(args[0], base)
+    elif cmd == "cleanup" and args:
+        cmd_cleanup(args[0])
+    elif cmd == "gc":
+        cmd_gc()
+    elif cmd == "hook" and args:
+        hook(args[0])
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
