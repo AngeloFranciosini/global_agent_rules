@@ -13,7 +13,8 @@
   <a href="#how-it-works">How it works</a> ·
   <a href="#agentctl">agentctl</a> ·
   <a href="#make-it-yours">Make it yours</a> ·
-  <a href="#layout">Layout</a>
+  <a href="#layout">Layout</a> ·
+  <a href="#license">License</a>
 </p>
 
 ---
@@ -113,5 +114,10 @@ agent_rules/
 ├── bin/agentctl               coordination helper
 ├── claude/CLAUDE.md           linked to ~/.claude/CLAUDE.md
 ├── assets/                    README logo and the scripts that draw it
-└── install.sh                 wires it all into the agent CLIs
+├── install.sh                 wires it all into the agent CLIs
+└── LICENSE                    MIT
 ```
+
+## License
+
+[MIT](LICENSE): fork it, change it, share it. Keep the copyright notice.
