@@ -34,6 +34,7 @@ The full text is in [`GLOBAL.md`](GLOBAL.md). In short:
 | | Rule | What it means |
 |---|---|---|
 | 🗂️ | **Temporary files have one home** | Each level (`~/work_projects`, `~/personal_projects`) has one `tmp/` folder. Every analysis, scratch file, data cache and worktree goes there, lives as long as the work needs it, and is cleaned up afterwards. |
+| 📚 | **Papers go in the literature archive** | Next to each `tmp/` there is a `literature/` folder with the same per-repo, per-feature layout. Every paper downloaded for reference is stored there, with notes and an `index.md`, and kept for good. Literature reviews live there too and cite it. |
 | ⚖️ | **The repo's own rules win** | Rules tracked in a project's repo take precedence over these on conflict; otherwise agents follow both. Untracked agent rules files don't stay in project folders: they move here. |
 | 🌿 | **One feature, one branch** | In experimental work (personal projects, experimental branches in work projects), each feature gets its own branch, a literature review when relevant, and a [`pr-review-loop`](skills/pr-review-loop/SKILL.md) review (plus a math reviewer when relevant). Then it is merged into `main` (personal) or opened as a PR (work projects). |
 | 🔬 | **Scientific review first** | Experimental work gets a written scientific review (claim, design, sanity checks, threats, cost, verdict) before any experiment, test or simulation that is meant to back a claim. |

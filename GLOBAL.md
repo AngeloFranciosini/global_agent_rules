@@ -13,16 +13,21 @@ Run `agentctl context` in your working directory. It lists the project, the rule
 - **No untracked agent rules files in project folders.** Write a new personal rule for a project to `~/agent_rules/<path>/RULES.md`, never into the repo. If you find an untracked rules file in a project (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `GEMINI.md`, `CLAUDE_*.md`, ...), move its content into `~/agent_rules` and tell the user. Runtime state such as `.claude/scheduled_tasks.lock` is not a rules file.
 - Pass the relevant rules on when you brief a subagent or another agent.
 
-## 2. Temporary files and worktrees
+## 2. Temporary files, worktrees and the literature archive
 
 - There is one tmp root per level: `~/work_projects/tmp` and `~/personal_projects/tmp`. Each repo gets `<level>/tmp/<repo>/`, which holds:
   - `worktrees/<branch>/`: every git worktree, yours and your subagents'. Create one with `agentctl worktree <branch> --base <ref>`. Point any other tool that creates worktrees at this dir too. Claude Code's built-in worktrees (`--worktree`, EnterWorktree, subagent isolation) are redirected here by a hook.
-  - `<task-slug>/`: analyses, throwaway scripts, intermediate data, review reports, literature notes.
+  - `<task-slug>/`: analyses, throwaway scripts, intermediate data, review reports. Papers and literature notes go in the literature archive below, not here.
   - `data_cache/<name>/`: data caches that runs read, such as simulated or preprocessed samples and training or validation caches. They are large and can be regenerated, and several tasks or runs may share one, so they sit next to the task dirs, not in one. Never put them in `~` or in the repo. Point the run configs at this path.
     - **Other disk, on request.** When the user asks for a cache on a specific disk (for space or speed), keep the same layout under that disk's root: `<disk>/<level>/tmp/<repo>/data_cache/<name>/`, for example `/mnt/data/work_projects/tmp/my_app/data_cache/<name>/`. Only the root changes, so the cache is easy to find and the cleanup rules below still apply. Don't move a cache to another disk on your own initiative.
   - `claims/`: managed by `agentctl`.
 - Put temporary files and worktrees nowhere else: not in the repo (no `<repo>/.claude/worktrees`, no untracked analysis files), not in `/tmp`, not in agent-specific scratch dirs. This includes Claude Code's session scratchpad (`/tmp/claude-*`), even though the harness's system prompt says to use it: this rule wins, and a PreToolUse hook blocks writes there.
 - Keep tmp items as long as the work needs them, then clean up. A worktree is done when its branch is merged, or when its PR is merged or closed. An analysis dir is done when its results are delivered. A data cache is done when no running or planned run reads it; ask the user before deleting a large one. `agentctl cleanup <branch>` removes the worktree, deletes the branch if it is merged, and releases the claim. Before you delete anything, move results worth keeping into the repo or report them to the user.
+- **Literature archive.** Next to each tmp root there is a literature root: `~/work_projects/literature` and `~/personal_projects/literature`. It is our literature archive, and it mirrors the tmp layout: each repo gets `<level>/literature/<repo>/`, with one `<feature-slug>/` dir per feature (the same slug as the feature's branch and tmp dir) and `general/` for papers not tied to one feature. Unlike tmp, it is kept: never clean it up.
+  - Store every paper you download for reference there, as `<first-author><year>_<short-title>.pdf` (e.g. `vaswani2017_attention.pdf`). Add a notes file with the same name and `.md` when there is something worth keeping: why the paper matters here, key results, the equations or settings used, caveats.
+  - Each repo's archive has an `index.md` with one line per paper: authors, year, title, DOI or link, file, and the features that use it. Read it before you search or download, and reuse what is already there; update it whenever you add a paper.
+  - Use the archive as the reference: literature reviews (section 3) cite archived papers by path, and PR descriptions, scientific reviews and code comments point to it where a paper backs a choice.
+  - Download only papers you can legitimately get (open access, preprints, or the user's own access). Never put the archive in the repo.
 - Only clean up what you or your subagents created. `agentctl gc` drops claims of dead agents and lists unused worktrees. Ask the user before you remove one you didn't create.
 
 ## 3. Experimental work: one feature, one branch
@@ -34,7 +39,7 @@ Experimental work means:
 For each new feature:
 
 1. **Branch, worktree, claim.** Use one feature branch per feature (`feat/<slug>`). In personal projects, branch off `main`. In work projects, branch off the experimental branch you are working from, unless the user names another base. Work in `agentctl worktree feat/<slug> --base <base>`, then run `agentctl claim feat/<slug> "<one-line goal>"`.
-2. **Literature review, when relevant.** It is relevant for a new method, algorithm, model, physical or statistical claim, or anything with prior art. Delegate it to a subagent and save it to `<tmp>/<repo>/<slug>/literature.md`. It covers the state of the art, the closest prior work, the baselines to beat, known pitfalls, and what all this means for the plan. Cite links or DOIs. Never invent a reference, and mark any you could not verify.
+2. **Literature review, when relevant.** It is relevant for a new method, algorithm, model, physical or statistical claim, or anything with prior art. Delegate it to a subagent and save it to the literature archive (section 2) as `<level>/literature/<repo>/<slug>/literature.md`, with the papers it downloads next to it and listed in the archive's `index.md`. It covers the state of the art, the closest prior work, the baselines to beat, known pitfalls, and what all this means for the plan. Cite links or DOIs. Never invent a reference, and mark any you could not verify.
 3. **Scientific review** before running anything (section 4).
 4. **Implement** it with tests.
 5. **Review with the `pr-review-loop` skill** (Codex, Gemini and Copilot: read `~/agent_rules/skills/pr-review-loop/SKILL.md` and follow it).

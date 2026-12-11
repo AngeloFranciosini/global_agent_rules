@@ -26,7 +26,7 @@ for s in "$R"/skills/*/; do
   link "${s%/}" "$HOME/.claude/skills/$(basename "$s")"
   link "${s%/}" "$HOME/.gemini/config/skills/$(basename "$s")"
 done
-mkdir -p "$HOME/work_projects/tmp" "$HOME/personal_projects/tmp"
+mkdir -p "$HOME/work_projects/tmp" "$HOME/personal_projects/tmp" "$HOME/work_projects/literature" "$HOME/personal_projects/literature"
 
 # Claude Code hooks: add the agentctl hooks to ~/.claude/settings.json, keeping everything else.
 python3 - <<'PY'
@@ -88,6 +88,8 @@ want_allow = [
     f"write_file({home}/agent_rules)",
     f"write_file({home}/work_projects/tmp)",
     f"write_file({home}/personal_projects/tmp)",
+    f"write_file({home}/work_projects/literature)",
+    f"write_file({home}/personal_projects/literature)",
     "command(agentctl)",
 ]
 added = [rule for rule in want_allow if rule not in allow]

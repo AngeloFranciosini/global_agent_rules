@@ -49,7 +49,7 @@ def project_of(path):
     if len(rel) < 2 or rel[0] not in LEVELS:
         return None
     level, repo = rel[0], rel[1]
-    if repo == "tmp":  # non-git dir inside <level>/tmp/<repo>/...
+    if repo in ("tmp", "literature"):  # non-git dir inside <level>/tmp/<repo>/ or <level>/literature/<repo>/
         if len(rel) < 3:
             return None
         repo, sub = rel[2], Path()
@@ -70,6 +70,10 @@ def rules_files(p):
 
 def tmp_dir(p):
     return HOME / p["level"] / "tmp" / p["repo"]
+
+
+def lit_dir(p):
+    return HOME / p["level"] / "literature" / p["repo"]
 
 
 # ---------- processes ----------
@@ -173,6 +177,7 @@ def context_text(d=".", me=None):
              f"Tmp dir: {tmp_dir(p)}  (worktrees/, claims/, one dir per task)",
              f"  Every temp file goes in {tmp_dir(p)}/<task-slug>/, never in the harness's session scratchpad "
              "(/tmp/claude-*): GLOBAL.md section 2 overrides the harness on this, and writes there are blocked.",
+             f"Literature archive: {lit_dir(p)}  (index.md, one dir per feature, general/; kept, never cleaned up)",
              "Rules that apply (tracked repo rules win over these on conflict):"]
     lines += [f"  {f}" for f in rules_files(p)]
     others = []
