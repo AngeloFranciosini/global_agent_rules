@@ -71,7 +71,7 @@ agentctl rules   ~/work_projects/my_app   # the full text of those rules
 
 A rules file applies to its directory and everything below it, and a deeper file refines a shallower one. For example, `work_projects/my_app/RULES.md` covers `~/work_projects/my_app` and all of its worktrees.
 
-`install.sh` wires everything into each agent CLI. Use `./install.sh --codex-only` to update only the Codex setup.
+`install.sh` wires everything into each agent CLI. Use `./install.sh --codex-only` to update only the Codex setup. The installer keeps replaced Codex skills in `~/.agents/skills-backup/`.
 
 | Agent | Global rules | Hooks |
 |---|---|---|

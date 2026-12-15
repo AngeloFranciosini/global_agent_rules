@@ -7,21 +7,26 @@ R="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [ "$R" = "$HOME/agent_rules" ] || { echo "clone this repo to ~/agent_rules (found at $R)" >&2; exit 1; }
 ts=$(date +%Y%m%d-%H%M%S)
 
-link() {  # link <target> <link path>
-  local target=$1 path=$2
+link() {  # link <target> <link path> [backup path]
+  local target=$1 path=$2 backup=${3:-"$2.bak-$ts"}
   mkdir -p "$(dirname "$path")"
   if [ -L "$path" ] && [ "$(readlink "$path")" = "$target" ]; then return; fi
-  if [ -e "$path" ] || [ -L "$path" ]; then mv "$path" "$path.bak-$ts"; echo "backed up $path"; fi
+  if [ -e "$path" ] || [ -L "$path" ]; then
+    mkdir -p "$(dirname "$backup")"
+    mv "$path" "$backup"
+    echo "backed up $path -> $backup"
+  fi
   ln -s "$target" "$path"
   echo "linked $path -> $target"
 }
 
 install_codex() {
   local codex_dir=${CODEX_HOME:-"$HOME/.codex"}
-  local skill
+  local skill name
   link "$R/GLOBAL.md" "$codex_dir/AGENTS.md"
   for skill in "$R"/skills/*/; do
-    link "${skill%/}" "$HOME/.agents/skills/$(basename "$skill")"
+    name=$(basename "$skill")
+    link "${skill%/}" "$HOME/.agents/skills/$name" "$HOME/.agents/skills-backup/$name.bak-$ts"
   done
 
   python3 - "$codex_dir" "$R" <<'CODEX_HOOK'
