@@ -74,10 +74,12 @@ Run the experiment as reviewed, and write down why if you deviate. Judge the res
 
   | Tier | Use for | Claude Code | Codex (OpenAI) | Antigravity (Google) |
   |---|---|---|---|---|
-  | Mechanical | file and grep sweeps, log or output summaries, formatting, simple data wrangling | `haiku` | `gpt-6-luna`, low or medium effort (`gpt-6.1-terra` for writing or visual tasks) | `gemini-4-hydrogen-low` / `-medium` |
+  | Mechanical | file and grep sweeps, log or output summaries, formatting, simple data wrangling | `haiku` | `gpt-6-luna`, low or medium effort (`gpt-6.1-terra` at medium for focused writing, visual tasks, or computer use) | `gemini-4-hydrogen-low` / `-medium` |
   | Default | implementing with tests, refactors, simplification, literature search and synthesis, the code owner role | `sonnet` | `gpt-6.2-sol`, medium effort | `gemini-4-hydrogen-high` |
-  | Hard | the bug-hunting reviewer, scientific review, math review, design, subtle debugging | `opus` | `gpt-6.2-astra`, high effort | `gemini-4-neon-high` (or `gemini-4-carbon-high`) |
-  | Exceptional | exceptionally hard or high-stakes tasks, only with the user's OK | `fable` (about 2.5x opus) | `gpt-6.2-astra`, xhigh effort | `gemini-4-neon-xhigh` |
+  | Hard | the bug-hunting reviewer, scientific review, math review, design, subtle debugging | `opus` | `gpt-6.3-astra`, high effort | `gemini-4-neon-high` (or `gemini-4-carbon-high`) |
+  | Exceptional | exceptionally hard or high-stakes tasks, only with the user's OK | `fable` (about 2.5x opus) | `gpt-6.3-astra`, xhigh effort | `gemini-4-neon-xhigh` |
+
+  If Codex does not offer `gpt-6.3-astra`, use `gpt-6.2-astra` at the same effort when available.
 
   Antigravity subagents (`invoke_subagent`, agent.md `model:`) accept only the tiers `inherit`, `flash_lite`, `flash` and `pro`. Up to at least agy 1.5.9 these map to legacy Gemini 3.x models, `pro` included. For hard-tier subagents, use `inherit` from a session on the right model, or `swarm` with an exact slug.
 

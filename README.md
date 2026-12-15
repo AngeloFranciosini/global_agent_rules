@@ -71,12 +71,12 @@ agentctl rules   ~/work_projects/my_app   # the full text of those rules
 
 A rules file applies to its directory and everything below it, and a deeper file refines a shallower one. For example, `work_projects/my_app/RULES.md` covers `~/work_projects/my_app` and all of its worktrees.
 
-`install.sh` wires everything into each agent CLI:
+`install.sh` wires everything into each agent CLI. Use `./install.sh --codex-only` to update only the Codex setup. The installer keeps replaced Codex skills in `~/.agents/skills-backup/`.
 
 | Agent | Global rules | Hooks |
 |---|---|---|
 | Claude Code | `~/.claude/CLAUDE.md` imports `GLOBAL.md` | SessionStart, SubagentStart and Worktree hooks inject context and redirect worktrees; a PreToolUse hook blocks writes to the session scratchpad |
-| Codex | `~/.codex/AGENTS.md` → `GLOBAL.md` | |
+| Codex | `~/.codex/AGENTS.md` → `GLOBAL.md` | SessionStart injects project context and applicable personal rules after you review and trust the hook in `/hooks` |
 | Gemini / Antigravity | `~/.gemini/GEMINI.md` → `GLOBAL.md` | global SessionStart hook, plus sandbox allowlist entries |
 | Copilot | `~/.copilot/copilot-instructions.md` → `GLOBAL.md` | |
 
@@ -100,7 +100,7 @@ Existing files at those paths are moved to `<file>.bak-<timestamp>` before being
 
 - **Change the rules.** Edit [`GLOBAL.md`](GLOBAL.md). The model table in section 5 names current models: update it when they change.
 - **Add rules for one project.** Copy [`work_projects/my_app/RULES.md`](work_projects/my_app/RULES.md) to `~/agent_rules/<level>/<repo>/RULES.md`, then run `agentctl rules ~/<level>/<repo>` to check that it is picked up. Never put an untracked rules file inside the project itself.
-- **Add a skill.** Put it in `skills/<name>/SKILL.md` and rerun `install.sh`, which links every skill into `~/.claude/skills/` and `~/.gemini/config/skills/`.
+- **Add a skill.** Put it in `skills/<name>/SKILL.md` and rerun `install.sh`, which links every skill into `~/.agents/skills/` for Codex, `~/.claude/skills/` for Claude Code and `~/.gemini/config/skills/` for Gemini.
 - **Use other folder names.** Change `LEVELS` in `bin/agentctl` and the paths in `GLOBAL.md` and `install.sh`.
 
 ## Layout

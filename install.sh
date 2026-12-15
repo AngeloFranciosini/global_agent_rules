@@ -7,19 +7,64 @@ R="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [ "$R" = "$HOME/agent_rules" ] || { echo "clone this repo to ~/agent_rules (found at $R)" >&2; exit 1; }
 ts=$(date +%Y%m%d-%H%M%S)
 
-link() {  # link <target> <link path>
-  local target=$1 path=$2
+link() {  # link <target> <link path> [backup path]
+  local target=$1 path=$2 backup=${3:-"$2.bak-$ts"}
   mkdir -p "$(dirname "$path")"
   if [ -L "$path" ] && [ "$(readlink "$path")" = "$target" ]; then return; fi
-  if [ -e "$path" ] || [ -L "$path" ]; then mv "$path" "$path.bak-$ts"; echo "backed up $path"; fi
+  if [ -e "$path" ] || [ -L "$path" ]; then
+    mkdir -p "$(dirname "$backup")"
+    mv "$path" "$backup"
+    echo "backed up $path -> $backup"
+  fi
   ln -s "$target" "$path"
   echo "linked $path -> $target"
 }
 
+install_codex() {
+  local codex_dir=${CODEX_HOME:-"$HOME/.codex"}
+  local skill name
+  link "$R/GLOBAL.md" "$codex_dir/AGENTS.md"
+  for skill in "$R"/skills/*/; do
+    name=$(basename "$skill")
+    link "${skill%/}" "$HOME/.agents/skills/$name" "$HOME/.agents/skills-backup/$name.bak-$ts"
+  done
+
+  python3 - "$codex_dir" "$R" <<'CODEX_HOOK'
+import json
+import shlex
+import shutil
+import sys
+import time
+from pathlib import Path
+
+path = Path(sys.argv[1]) / "hooks.json"
+config = json.loads(path.read_text()) if path.exists() else {}
+command = shlex.join(["python3", str(Path(sys.argv[2]) / "bin/agentctl"), "hook", "session"])
+groups = config.setdefault("hooks", {}).setdefault("SessionStart", [])
+if not any(h.get("command") == command for group in groups for h in group.get("hooks", [])):
+    groups.append({"hooks": [{
+        "type": "command",
+        "command": command,
+        "timeout": 15,
+        "additionalContextLimit": 0,
+    }]})
+    if path.exists():
+        shutil.copy(path, f"{path}.bak-{time.strftime('%Y%m%d-%H%M%S')}")
+    path.write_text(json.dumps(config, indent=2) + "\n")
+    print(f"added agentctl SessionStart hook to {path}")
+CODEX_HOOK
+}
+
 chmod +x "$R/bin/agentctl"
 link "$R/bin/agentctl" "$HOME/.local/bin/agentctl"
+
+if [ "${1:-}" = "--codex-only" ]; then
+  install_codex
+  exit 0
+fi
+
 link "$R/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
-for f in "$HOME/.codex/AGENTS.md" "$HOME/.gemini/GEMINI.md" "$HOME/.copilot/copilot-instructions.md"; do
+for f in "$HOME/.gemini/GEMINI.md" "$HOME/.copilot/copilot-instructions.md"; do
   link "$R/GLOBAL.md" "$f"
 done
 for s in "$R"/skills/*/; do
@@ -103,5 +148,7 @@ if added:
 else:
     print("Antigravity CLI permissions already present")
 PY
+
+install_codex
 
 echo "done. Check with: agentctl context ~/work_projects/<repo>"

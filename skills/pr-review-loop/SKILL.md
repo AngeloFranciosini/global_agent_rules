@@ -8,18 +8,18 @@ argument-hint: "<PR number> | --branch <branch> [--base <ref>]"
 
 You orchestrate. Subagents report, debate and implement; you vet everything, relay messages between them, and own the final verification and push.
 
-## Models (cost vs. effectiveness)
+## Models
 
-Pass `model` explicitly on every Agent call.
+Use section 5 of `~/agent_rules/GLOBAL.md` to choose the model and reasoning effort for each role in your agent client. Pass both explicitly where the client supports them.
 
-| Role | Model | Why |
+| Role | Tier | Why |
 |---|---|---|
-| Simplifier | `sonnet` | Docstring and complexity cuts are pattern work, but proposals must be drop-in correct and match the repo idiom. Haiku is cheaper but misjudges idiom; you vet every proposal anyway. |
-| Reviewer | `opus` | Bug hunting is where a stronger model pays: a missed bug costs far more than the review. At 2x Sonnet's price it is the one role worth it. |
-| Code owner | `sonnet` | It implements concrete findings with tests, and the reviewer re-checks its work in the next round. |
-| Math reviewer (when relevant) | `opus` | Wrong maths passes tests that encode the same mistake, so it needs a strong independent reader. |
+| Simplifier | Default | Propose focused changes that preserve behavior and fit the repo's conventions. |
+| Reviewer | Hard | Trace subtle bugs and regressions across the affected code. |
+| Code owner | Default | Implement verified findings and test the changes. |
+| Math reviewer (when relevant) | Hard | Independently check derivations and numerical assumptions. |
 
-For a very large or high-stakes PR, offer `fable` for the reviewer: it costs 2.5x Opus. Never upgrade other roles by default.
+Use the Exceptional tier for the reviewer only when the user approves it for an unusually large or high-stakes PR.
 
 ## 0. Setup
 
@@ -60,14 +60,14 @@ Commit the applied changes as fixups of the commit each change belongs to (`git 
 
 Launch both in the background, in parallel. Launch the math reviewer with them when the diff implements or changes maths (derivations, estimators, numerical schemes, reconstruction or signal processing, physics models, losses, statistics).
 
-- **Reviewer** (`opus`), report-only. Focus on correctness and conventions:
+- **Reviewer**, report-only. Focus on correctness and conventions:
   - real bugs, with concrete failure scenarios;
   - consumers of changed APIs elsewhere in the repo;
   - config defaults that don't match their docs;
   - missing tests on risky paths.
 
   Number findings `R1, R2, …` and rank them blocker / should-fix / nit, each with `file:line`, the defect, the failure scenario, a suggested fix, and CONFIRMED (reproduced, with throwaway scripts in the task dir `<level>/tmp/<repo>/<slug>/`, never the agent's scratchpad) or PLAUSIBLE. Tell it a code owner will answer and that it must then accept or push back with evidence.
-- **Code owner** (`sonnet`), phase 1 only: study the PR, list the design decisions it would defend and the weak spots it already suspects, run the test baseline, make no edits.
+- **Code owner**, phase 1 only: study the PR, list the design decisions it would defend and the weak spots it already suspects, run the test baseline, make no edits.
 
   Give it the phase 2 rules now:
   - Implement each fix with tests and commit it as `git commit --fixup=<sha>`, following the repo's commit-message conventions.
@@ -75,7 +75,7 @@ Launch both in the background, in parallel. Launch the math reviewer with them w
   - Run the formatters, linters and full suite at the end.
   - Answer each finding `R<n>: IMPLEMENTED (<sha>, what changed)`, `DEFENDED — <evidence>`, or `PARTIAL — …`.
 
-- **Math reviewer** (`opus`), report-only, when relevant: derive or check each formula the code implements against its source (paper, docstring, notes), and check units, sign and indexing conventions, normalisation, Fourier/FFT conventions, discretisation, numerical stability and conditioning, edge and limiting cases, and the statistics. Number findings `M1, …` like the reviewer's, with a numerical check in tmp where possible. They go to the code owner with the reviewer's, and it verifies the replies the same way.
+- **Math reviewer**, report-only, when relevant: derive or check each formula the code implements against its source (paper, docstring, notes), and check units, sign and indexing conventions, normalisation, Fourier/FFT conventions, discretisation, numerical stability and conditioning, edge and limiting cases, and the statistics. Number findings `M1, …` like the reviewer's, with a numerical check in tmp where possible. They go to the code owner with the reviewer's, and it verifies the replies the same way.
 
 Then loop, relaying with `SendMessage` (a send resumes a finished agent with its context):
 1. Send the reviewer's findings to the code owner, plus any of its own phase 1 weak spots the reviewer didn't cover (number them `O1, …`).
