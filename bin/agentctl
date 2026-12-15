@@ -2,7 +2,7 @@
 """Coordination helper for coding agents on this machine (see ~/agent_rules/GLOBAL.md).
 
   agentctl context [DIR]              project, applicable rules, tmp dir, other live agents, claims
-  agentctl rules [DIR]                print the contents of the ~/agent_rules files that apply to DIR
+  agentctl rules [DIR]                print the ~/agent_rules files that apply to DIR, then the memory indexes
   agentctl claim FEATURE [NOTE]       claim a feature/branch for the calling agent
   agentctl release FEATURE            drop a claim
   agentctl worktree BRANCH [--base REF]  create (or reuse) a worktree under <level>/tmp/<repo>/worktrees
@@ -23,6 +23,9 @@ RULES_ROOT = HOME / "agent_rules"
 LEVELS = ("work_projects", "personal_projects")  # the folders under ~ that hold your repos
 AGENT_RE = re.compile(r"(?:^|[/@])(claude|codex|gemini|copilot|agy|antigravity)(?:[-._/]|$)")
 SCRATCHPAD_RE = re.compile(r"/tmp/claude-\d+/")  # Claude Code's per-session scratchpad root
+MEMORY_ROOT = RULES_ROOT / "memory"  # global memory (GLOBAL.md section 7)
+CLAUDE_PROJECTS = HOME / ".claude" / "projects"  # Claude Code keeps its auto-memory in <encoded path>/memory
+MEMORY_INDEX_HEADER = "# Memory index\n\nOne line per memory file in this folder: - [Title](file.md) — hook\n\n"
 
 
 def git(path, *args, check=False):
@@ -66,6 +69,112 @@ def rules_files(p):
         if f.is_file():
             out.append(f)
     return out
+
+
+def memory_scope(p, cwd):
+    """Return (the path Claude Code keys its auto-memory by, the ~/agent_rules dir that holds it).
+
+    A managed project: its main checkout and <level>/<repo>/memory. A git repo outside the managed levels: its
+    main checkout and unmanaged/<key>/memory, which only that repo gets injected. Anywhere else: the global
+    memory. A missing cwd gives (None, None).
+    """
+    if p:
+        return p["root"], RULES_ROOT / p["level"] / p["repo"] / "memory"
+    if not Path(cwd).exists():
+        return None, None
+    path = Path(cwd).resolve()
+    top = git(path, "rev-parse", "--show-toplevel")
+    if not top:
+        return path, MEMORY_ROOT
+    common = git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    root = Path(common).parent if common and common.endswith("/.git") else Path(top)
+    return root, RULES_ROOT / "unmanaged" / claude_key(root) / "memory"
+
+
+def memory_dirs(p, cwd):
+    """The memory dirs injected for cwd: the global one, then the project's (or unmanaged repo's) own."""
+    target = memory_scope(p, cwd)[1]
+    return [MEMORY_ROOT] + ([target] if target and target != MEMORY_ROOT else [])
+
+
+MEMORY_INDEX_MAX_LINES, MEMORY_INDEX_MAX_BYTES = 200, 25_000  # what Claude Code itself loads of a MEMORY.md
+
+
+def read_memory_index(index):
+    """Return the index text capped like Claude Code does, or a note when it can't be read."""
+    try:
+        text = index.read_text()
+    except (OSError, UnicodeDecodeError) as e:
+        return f"(unreadable: {e})"
+    lines = text.splitlines()
+    if len(lines) > MEMORY_INDEX_MAX_LINES or len(text.encode()) > MEMORY_INDEX_MAX_BYTES:
+        text = "\n".join(lines[:MEMORY_INDEX_MAX_LINES])
+        if len(text.encode()) > MEMORY_INDEX_MAX_BYTES:  # cut at a byte limit, then drop the partial last line
+            text = text.encode()[:MEMORY_INDEX_MAX_BYTES].decode(errors="ignore").rpartition("\n")[0]
+        text += f"\n(index truncated: read {index} for the rest)"
+    return text
+
+
+def memory_text(dirs):
+    indexes = [d / "MEMORY.md" for d in dirs]
+    return "\n\n".join(f"===== {i} (memory index: read a file when its line is relevant) =====\n"
+                        f"{read_memory_index(i)}" for i in indexes if i.is_file())
+
+
+def is_within(path, root):
+    """Tell whether path lies in root once symlinks are followed (a loop counts as outside, never raises)."""
+    return Path(os.path.realpath(path)).is_relative_to(os.path.realpath(root))
+
+
+def linked_to(d, target):
+    """Tell whether d is a symlink that resolves to target (a loop is not)."""
+    return d.is_symlink() and os.path.realpath(d) == os.path.realpath(target)
+
+
+def claude_key(path):
+    """Claude Code's project key: the path with non-alphanumerics as '-'."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(path))
+
+
+def memory_disabled_in_claude():
+    return os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "").lower() in ("1", "true", "yes")
+
+
+def claude_memory_dir(path):
+    return CLAUDE_PROJECTS / claude_key(path) / "memory"
+
+
+def link_claude_memory(p, cwd):
+    """Point the dir Claude Code uses as auto-memory for this repo (or cwd) at ~/agent_rules.
+
+    Returns (dir, reason) for each one left alone: it holds notes to move by hand, belongs to another
+    repo whose path encodes to the same key, or could not be linked. Never raises on a filesystem error.
+    """
+    root, target = memory_scope(p, cwd)
+    if root is None:
+        return []
+    d = claude_memory_dir(root)
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        if not (target / "MEMORY.md").exists():
+            (target / "MEMORY.md").write_text(MEMORY_INDEX_HEADER)
+        if d.is_symlink():
+            if linked_to(d, target):
+                return []
+            if is_within(d, RULES_ROOT):
+                return [(d, f"already linked to {os.path.realpath(d)}, a path with the same key")]
+            d.unlink()
+        elif d.is_dir():
+            if any(d.iterdir()):
+                return [] if linked_to(d, target) else [(d, "holds notes")]
+            d.rmdir()
+        d.parent.mkdir(parents=True, exist_ok=True)
+        d.symlink_to(target)
+    except OSError as e:
+        if linked_to(d, target):  # a concurrent session made the same link
+            return []
+        return [(d, f"{type(e).__name__}: {e.strerror or e}")]
+    return []
 
 
 def tmp_dir(p):
@@ -170,7 +279,8 @@ def context_text(d=".", me=None):
     p = project_of(d)
     if not p:
         return (f"agentctl: {Path(d).resolve()} is outside ~/work_projects and ~/personal_projects; "
-                "only ~/agent_rules/GLOBAL.md applies.")
+                f"only ~/agent_rules/GLOBAL.md applies. Memory: "
+                f"{', '.join(f'{m}/' for m in memory_dirs(p, d))} (GLOBAL.md section 7).")
     me = me or own_agent_pid()
     lines = [f"Project: {p['level']}/{p['repo']}  (main checkout {p['root']})",
              f"Branch here: {p['branch'] or '-'}",
@@ -178,6 +288,8 @@ def context_text(d=".", me=None):
              f"  Every temp file goes in {tmp_dir(p)}/<task-slug>/, never in the harness's session scratchpad "
              "(/tmp/claude-*): GLOBAL.md section 2 overrides the harness on this, and writes there are blocked.",
              f"Literature archive: {lit_dir(p)}  (index.md, one dir per feature, general/; kept, never cleaned up)",
+             f"Memory: global {MEMORY_ROOT}/, project {memory_dirs(p, d)[1]}/  (one file per fact plus its MEMORY.md "
+             "index, GLOBAL.md section 7; no agent's own memory store)",
              "Rules that apply (tracked repo rules win over these on conflict):"]
     lines += [f"  {f}" for f in rules_files(p)]
     others = []
@@ -200,11 +312,13 @@ def context_text(d=".", me=None):
     return "\n".join(lines)
 
 
-def cmd_rules(d=".", skip_global=False):
+def cmd_rules(d=".", skip_global=False, skip_memory=()):
     p = project_of(d)
     files = rules_files(p) if p else [RULES_ROOT / "GLOBAL.md"]
-    return "\n\n".join(f"===== {f} =====\n{f.read_text()}" for f in files
+    text = "\n\n".join(f"===== {f} =====\n{f.read_text()}" for f in files
                        if not (skip_global and f.name == "GLOBAL.md"))
+    memory = memory_text([m for m in memory_dirs(p, d) if m not in skip_memory])
+    return "\n\n".join(t for t in (text, memory) if t)
 
 
 def cmd_claim(feature, note=""):
@@ -295,14 +409,37 @@ def cmd_gc():
 
 # ---------- agent hooks (Claude Code & Antigravity) ----------
 
+def memory_write_outside_rules(path):
+    """Tell whether a file-tool path is a Claude auto-memory file that doesn't resolve into ~/agent_rules.
+
+    Paths are normalised, so `..` and `~` don't hide one. Bash commands are not checked.
+    """
+    t = Path(os.path.normpath(os.path.expanduser(path)))
+    return (t.is_relative_to(CLAUDE_PROJECTS) and "memory" in t.parts
+            and not is_within(os.path.realpath(t), RULES_ROOT))
+
+
 def hook(kind):
     raw = sys.stdin.read().strip() if not sys.stdin.isatty() else ""
     data = json.loads(raw) if raw else {}
     cwd = data.get("cwd") or (data.get("workspacePaths") or [None])[0] or os.getcwd()
+    p = project_of(cwd) if Path(cwd).exists() else None
     if kind in ("session", "subagent", "agy-session"):
         me = own_agent_pid()  # for a subagent this is the parent session, its orchestrator
         ctx = context_text(cwd, me)
-        rules = cmd_rules(cwd, skip_global=True)
+        skip_memory = ()
+        if kind == "session" and me and agent_name(proc(me)[0]) == "claude":
+            # Claude loads its memory index itself once the dir is linked: don't inject it twice
+            left = link_claude_memory(p, cwd)
+            root, target = memory_scope(p, cwd)
+            if (root and not left and not memory_disabled_in_claude()
+                    and linked_to(claude_memory_dir(root), target)):
+                skip_memory = (target,)
+            if left:
+                ctx += ("\nThese Claude Code memory dirs are not linked into ~/agent_rules: "
+                        + "; ".join(f"{d} ({why})" for d, why in left)
+                        + ". Tell the user, and fix them (GLOBAL.md section 7).")
+        rules = cmd_rules(cwd, skip_global=True, skip_memory=skip_memory)
         text = f"{ctx}\n\n{rules}" if rules else ctx
         if kind == "agy-session":
             print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": text}}]}))
@@ -313,20 +450,25 @@ def hook(kind):
         event = "SessionStart" if kind == "session" else "SubagentStart"
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}))
     elif kind == "pre-tool":
-        # Refuse writes to the session scratchpad inside managed projects (GLOBAL.md section 2).
-        p = project_of(cwd) if Path(cwd).exists() else None
-        if not p:
-            return
         inp = data.get("tool_input") or {}
-        target = inp.get("command") if data.get("tool_name") == "Bash" else (
-            inp.get("file_path") or inp.get("notebook_path"))
-        if not target or not SCRATCHPAD_RE.search(str(target)):
+        bash = data.get("tool_name") == "Bash"
+        target = inp.get("command") if bash else (inp.get("file_path") or inp.get("notebook_path"))
+        if not target:
             return
-        reason = (f"Temp files go in {tmp_dir(p)}/<task-slug>/ (worktrees in {tmp_dir(p)}/worktrees/), "
-                  "not in the session scratchpad (GLOBAL.md section 2). Redo this there. "
-                  "To read a file the harness put in the scratchpad, use the Read tool.")
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                 "permissionDecisionReason": reason}}))
+        reason = None
+        # A memory write must resolve into ~/agent_rules (GLOBAL.md section 7); Claude's memory dirs are links there.
+        if not bash and memory_write_outside_rules(target):
+            where = ", ".join(f"{m}/" for m in memory_dirs(p, cwd))
+            reason = (f"Memory lives in ~/agent_rules (GLOBAL.md section 7): write it in {where} instead "
+                      "(one file per fact, plus a line in that folder's MEMORY.md).")
+        # Refuse writes to the session scratchpad inside managed projects (GLOBAL.md section 2).
+        elif p and SCRATCHPAD_RE.search(str(target)):
+            reason = (f"Temp files go in {tmp_dir(p)}/<task-slug>/ (worktrees in {tmp_dir(p)}/worktrees/), "
+                      "not in the session scratchpad (GLOBAL.md section 2). Redo this there. "
+                      "To read a file the harness put in the scratchpad, use the Read tool.")
+        if reason:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                     "permissionDecisionReason": reason}}))
     elif kind == "worktree-create":
         name = data.get("name") or "agent"
         p = project_of(cwd)

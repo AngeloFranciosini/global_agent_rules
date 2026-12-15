@@ -36,6 +36,7 @@ The full text is in [`GLOBAL.md`](GLOBAL.md). In short:
 |---|---|---|
 | 🗂️ | **Temporary files have one home** | Each level (`~/work_projects`, `~/personal_projects`) has one `tmp/` folder. Every analysis, scratch file, data cache and worktree goes there, lives as long as the work needs it, and is cleaned up afterwards. |
 | 📚 | **Papers go in the literature archive** | Next to each `tmp/` there is a `literature/` folder with the same per-repo, per-feature layout. Every paper downloaded for reference is stored there, with notes and an `index.md`, and kept for good. Literature reviews live there too and cite it. |
+| 🧠 | **Memory lives with the rules** | What agents remember between sessions is one file per fact in `~/agent_rules/memory/` (global) or `~/agent_rules/<level>/<repo>/memory/`, indexed by a `MEMORY.md`. No agent keeps its own store. |
 | ⚖️ | **The repo's own rules win** | Rules tracked in a project's repo take precedence over these on conflict; otherwise agents follow both. Untracked agent rules files don't stay in project folders: they move here. |
 | 🌿 | **One feature, one branch** | In experimental work (personal projects, experimental branches in work projects), each feature gets its own branch, a literature review when relevant, and a [`pr-review-loop`](skills/pr-review-loop/SKILL.md) review (plus a math reviewer when relevant). Then it is merged into `main` (personal) or opened as a PR (work projects). |
 | 🔬 | **Scientific review first** | Experimental work gets a written scientific review (claim, design, sanity checks, threats, cost, verdict) before any experiment, test or simulation that is meant to back a claim. |
@@ -66,17 +67,22 @@ agentctl rules   ~/work_projects/my_app   # the full text of those rules
 ```text
 ~/agent_rules/GLOBAL.md                    rules for every agent, every project
 ~/agent_rules/<level>/<repo>/RULES.md      your own rules for one project, mirroring its path
+~/agent_rules/memory/                      global memory: one file per fact, plus a MEMORY.md index
+~/agent_rules/<level>/<repo>/memory/       memory for one project
+~/agent_rules/unmanaged/<repo key>/memory/  memory for a git repo outside the managed levels
 <repo>/CLAUDE.md, AGENTS.md, ...           tracked repo rules: these win on conflict
 ```
 
 A rules file applies to its directory and everything below it, and a deeper file refines a shallower one. For example, `work_projects/my_app/RULES.md` covers `~/work_projects/my_app` and all of its worktrees.
 
+The session hooks inject the memory indexes that apply, next to the rules.
+
 `install.sh` wires everything into each agent CLI. Use `./install.sh --codex-only` to update only the Codex setup. The installer keeps replaced Codex skills in `~/.agents/skills-backup/`.
 
 | Agent | Global rules | Hooks |
 |---|---|---|
-| Claude Code | `~/.claude/CLAUDE.md` imports `GLOBAL.md` | SessionStart, SubagentStart and Worktree hooks inject context and redirect worktrees; a PreToolUse hook blocks writes to the session scratchpad |
-| Codex | `~/.codex/AGENTS.md` → `GLOBAL.md` | SessionStart injects project context and applicable personal rules after you review and trust the hook in `/hooks` |
+| Claude Code | `~/.claude/CLAUDE.md` imports `GLOBAL.md` | SessionStart, SubagentStart and Worktree hooks inject context, link the auto-memory folder and redirect worktrees; a PreToolUse hook blocks writes to the session scratchpad and Claude auto-memory writes that don't resolve into `~/agent_rules` (Write, Edit and NotebookEdit; Bash is not checked) |
+| Codex | `~/.codex/AGENTS.md` → `GLOBAL.md` | SessionStart injects project context, applicable personal rules and memory indexes after you review and trust the hook in `/hooks`; `install.sh` adds `~/agent_rules`, tmp and literature as sandbox `writable_roots` |
 | Gemini / Antigravity | `~/.gemini/GEMINI.md` → `GLOBAL.md` | global SessionStart hook, plus sandbox allowlist entries |
 | Copilot | `~/.copilot/copilot-instructions.md` → `GLOBAL.md` | |
 
@@ -89,7 +95,7 @@ Existing files at those paths are moved to `<file>.bak-<timestamp>` before being
 | Command | What it does |
 |---|---|
 | `agentctl context [DIR]` | Project, applicable rules, tmp dir, other live agents and their claims |
-| `agentctl rules [DIR]` | Prints the `~/agent_rules` files that apply to `DIR` |
+| `agentctl rules [DIR]` | Prints the `~/agent_rules` files that apply to `DIR`, then the memory indexes |
 | `agentctl claim FEATURE [NOTE]` | Claims a feature or branch (refused if a live agent already holds it) |
 | `agentctl release FEATURE` | Drops a claim |
 | `agentctl worktree BRANCH [--base REF]` | Creates or reuses a worktree under `<level>/tmp/<repo>/worktrees/` |
@@ -108,8 +114,9 @@ Existing files at those paths are moved to `<file>.bak-<timestamp>` before being
 ```text
 agent_rules/
 ├── GLOBAL.md                  rules for every agent
-├── work_projects/<repo>/      your rules for work projects (my_app is an example)
-├── personal_projects/<repo>/  your rules for personal projects
+├── memory/                    global memory (MEMORY.md index + one file per fact)
+├── work_projects/<repo>/      your rules and memory for work projects (my_app is an example)
+├── personal_projects/<repo>/  your rules and memory for personal projects
 ├── skills/pr-review-loop/     example skill: reviewer ↔ code owner review loop
 ├── bin/agentctl               coordination helper
 ├── claude/CLAUDE.md           linked to ~/.claude/CLAUDE.md

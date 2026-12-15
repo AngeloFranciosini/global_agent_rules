@@ -53,6 +53,41 @@ if not any(h.get("command") == command for group in groups for h in group.get("h
     path.write_text(json.dumps(config, indent=2) + "\n")
     print(f"added agentctl SessionStart hook to {path}")
 CODEX_HOOK
+
+  # Codex's workspace-write sandbox only writes in the project: allow ~/agent_rules and the tmp and literature roots.
+  python3 - "$codex_dir" <<'CODEX_SANDBOX'
+import json
+import shutil
+import sys
+import time
+from pathlib import Path
+
+path = Path(sys.argv[1]) / "config.toml"
+text = path.read_text() if path.exists() else ""
+try:
+    import tomllib
+
+    has_table = "sandbox_workspace_write" in tomllib.loads(text)
+except ImportError:  # Python < 3.11: look for a table header or a dotted key
+    import re
+
+    has_table = bool(re.search(r"^\s*(\[\s*sandbox_workspace_write\s*\]|sandbox_workspace_write\s*[.=])", text, re.M))
+except ValueError as e:  # tomllib.TOMLDecodeError
+    print(f"{path} is not valid TOML ({e}): fix it, then rerun install.sh")
+    sys.exit(0)
+if has_table:
+    print(f"{path} already sets sandbox_workspace_write: check its writable_roots by hand")
+else:
+    home = Path.home()
+    roots = [home / "agent_rules"] + [home / level / kind for kind in ("tmp", "literature")
+                                      for level in ("work_projects", "personal_projects")]
+    quoted = ", ".join(json.dumps(str(r)) for r in roots)  # TOML basic strings are JSON strings
+    if path.exists():
+        shutil.copy(path, f"{path}.bak-{time.strftime('%Y%m%d-%H%M%S')}")
+    path.write_text(text.rstrip("\n") + "\n\n# writable roots for agent_rules, tmp and literature\n"
+                    f"[sandbox_workspace_write]\nwritable_roots = [{quoted}]\n")
+    print(f"added writable_roots to {path}")
+CODEX_SANDBOX
 }
 
 chmod +x "$R/bin/agentctl"

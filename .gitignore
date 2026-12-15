@@ -1,2 +1,7 @@
 __pycache__/
 *.pyc
+
+# Memory is personal: it stays out of this public repo (remove these lines in a private copy)
+/memory/
+/*/*/memory/
+/unmanaged/

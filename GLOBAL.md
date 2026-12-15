@@ -4,7 +4,7 @@ These rules apply to every coding agent on this machine (Claude Code, Codex, Gem
 
 ## 0. Start of every session
 
-Run `agentctl context` in your working directory. It lists the project, the rules files that apply, the project's tmp dir, other live agents in the same project and their claims. Read every rules file it lists before you start. In Claude Code (session and subagents) and Antigravity (session start) this output is injected automatically, so you can skip running it when it is already in your context.
+Run `agentctl context` in your working directory. It lists the project, the rules files that apply, the project's tmp dir and memory folders, other live agents in the same project and their claims. Read every rules file it lists before you start; `agentctl rules` prints them with the memory indexes (section 7). In Claude Code (session and subagents), Codex and Antigravity (session start) this output is injected automatically, so you can skip running it when it is already in your context.
 
 ## 1. Rules files and precedence
 
@@ -95,3 +95,25 @@ Run the experiment as reviewed, and write down why if you deviate. Judge the res
 - On the same project but a different branch, leave the other agent's worktree, branch, tmp dirs and running jobs alone. Don't switch branches in a main checkout that another agent is using, and don't rebase or force-push a branch someone else is on.
 - Before you launch a GPU job, check `nvidia-smi` and leave GPUs that are already in use alone.
 - If two agents' work overlaps (same files or the same feature), stop and tell the user rather than racing.
+
+## 7. Memory
+
+Memory is what an agent keeps between sessions: the user's profile and preferences, corrections and confirmed approaches, decisions and project state, pointers to external resources. All of it lives in `~/agent_rules`, whichever agent writes it:
+
+- **Global memory**, true in every project: `~/agent_rules/memory/`.
+- **Project memory**: `~/agent_rules/<level>/<repo>/memory/`, next to the project's `RULES.md` (for example `~/agent_rules/work_projects/my_app/memory/` for `~/work_projects/my_app` and its worktrees).
+
+How to write it:
+- One fact per file, `<slug>.md`, with a frontmatter of `name` (the slug), `description` (one line, used to decide relevance) and `metadata.type`: `user`, `feedback`, `project` or `reference`. For `feedback` and `project`, follow the fact with a **Why:** line and a **How to apply:** line. Link related memories with `[[slug]]`.
+- Add one line per file to the folder's `MEMORY.md` index: `- [Title](file.md) — hook`. The index holds no memory content.
+- Read the index before adding a memory. Update the file that already covers the fact instead of duplicating it, and delete a memory that turns out wrong. Write dates as absolute dates. Don't save what the repo or its history records, what only matters to the current conversation, or secrets.
+- A memory is not a rule. When the user makes something a standing rule, write it into the right `RULES.md` (or this file) instead, and remove the memory.
+
+Where not to write it:
+- This overrides every agent's built-in memory store. Claude Code's auto-memory folder (`~/.claude/projects/<repo key>/memory/`) is linked into `~/agent_rules` by the session hook, and a Claude Code hook refuses auto-memory writes by the file tools (Write, Edit, NotebookEdit) that don't resolve into `~/agent_rules`. Codex, Gemini and Antigravity are not blocked, so don't use Codex memories, Gemini's `save_memory` (it appends to `~/.gemini/GEMINI.md`, which is this file), Antigravity knowledge items or any other store. Don't set Claude Code's `autoMemoryDirectory`: the links are per repo.
+- A git repo outside the managed levels gets `~/agent_rules/unmanaged/<repo key>/memory/`, injected only in that repo; outside any git repo, a session writes the global memory.
+- Project memory never goes into a project repo or into a public copy of these rules.
+
+How to use it:
+- Read a memory file when its index line is relevant to the task (the indexes are injected by the session hooks and printed by `agentctl rules`).
+- A memory reflects what was true when it was written. Before you act on one that names a file, function, flag or branch, check that it still exists.
