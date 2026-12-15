@@ -108,7 +108,7 @@ for s in "$R"/skills/*/; do
 done
 mkdir -p "$HOME/work_projects/tmp" "$HOME/personal_projects/tmp" "$HOME/work_projects/literature" "$HOME/personal_projects/literature"
 
-# Claude Code hooks: add the agentctl hooks to ~/.claude/settings.json, keeping everything else.
+# Claude Code hooks and memory permissions: add them to ~/.claude/settings.json, keeping everything else.
 python3 - <<'PY'
 import json, pathlib, shutil, time
 p = pathlib.Path.home() / ".claude/settings.json"
@@ -132,14 +132,22 @@ for event, (kind, matcher) in want.items():
         group = {"matcher": matcher, **group}
     groups.append(group)
     changed = True
+# Let sessions that can't ask (claude -p, default mode) read ~/agent_rules and write memory (GLOBAL.md section 7).
+# Rules match the path as written, so the linked auto-memory folders need their own.
+allow = s.setdefault("permissions", {}).setdefault("allow", [])
+for rule in ("Read(~/agent_rules/**)", "Edit(~/agent_rules/memory/**)", "Edit(~/agent_rules/*/*/memory/**)",
+             "Read(~/.claude/projects/*/memory/**)", "Edit(~/.claude/projects/*/memory/**)"):
+    if rule not in allow:
+        allow.append(rule)
+        changed = True
 if changed:
     if p.exists():
         shutil.copy(p, f"{p}.bak-{time.strftime('%Y%m%d-%H%M%S')}")
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(s, indent=2) + "\n")
-    print(f"added agentctl hooks to {p}")
+    print(f"added agentctl hooks and memory permissions to {p}")
 else:
-    print("agentctl hooks already present")
+    print("agentctl hooks and memory permissions already present")
 
 # Antigravity (agy) global SessionStart hook: add to ~/.gemini/config/hooks.json, keeping everything else.
 home = pathlib.Path.home()
