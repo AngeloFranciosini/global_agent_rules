@@ -82,7 +82,7 @@ The session hooks inject the memory indexes that apply, next to the rules.
 
 | Agent | Global rules | Hooks |
 |---|---|---|
-| Claude Code | `~/.claude/CLAUDE.md` imports `GLOBAL.md` | SessionStart, SubagentStart and Worktree hooks inject context, link the auto-memory folder and redirect worktrees; a PreToolUse hook blocks writes to the session scratchpad and Claude auto-memory writes that don't resolve into `~/agent_rules` (Write, Edit and NotebookEdit; Bash is not checked); `install.sh` adds permission rules so that sessions which can't ask, such as `claude -p`, can read `~/agent_rules` and write memory |
+| Claude Code | `~/.claude/CLAUDE.md` imports `GLOBAL.md` | SessionStart, SubagentStart and Worktree hooks inject context, link the auto-memory folder and redirect worktrees; a PreToolUse hook blocks writes to the session scratchpad inside managed projects (Bash commands included) and auto-memory writes by Write, Edit or NotebookEdit that don't resolve into `~/agent_rules` (Bash is not checked for those); `install.sh` adds permission rules so that sessions which can't ask, such as `claude -p`, can read `~/agent_rules` and write memory |
 | Codex | `~/.codex/AGENTS.md` → `GLOBAL.md` | SessionStart injects project context, applicable personal rules and memory indexes after you review and trust the hook in `/hooks`; `install.sh` adds `~/agent_rules`, tmp and literature as sandbox `writable_roots` |
 | Gemini / Antigravity | `~/.gemini/GEMINI.md` → `GLOBAL.md` | global SessionStart hook, plus sandbox allowlist entries |
 | Copilot | `~/.copilot/copilot-instructions.md` → `GLOBAL.md` | |
