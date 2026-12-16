@@ -1,6 +1,6 @@
 ---
 name: pr-review-loop
-description: Review a pull request end to end. A subagent proposes complexity and docstring reductions, then a reviewer and a code-owner subagent debate the PR in rounds (reviewer challenges, code owner implements or defends) until they converge, and the fixes are pushed as fixup commits. Use when the user asks to review a PR, especially with "reviewer and code owner", "two-way review", or "review and push fixes".
+description: Review a pull request end to end. A subagent proposes complexity and docstring reductions, then a reviewer and a code-owner subagent debate the PR in rounds (reviewer challenges, code owner implements or defends) until they converge, and the fixes are pushed as fixup commits. Use when the user asks to review a PR, especially with "reviewer and code owner", "two-way review", or "review and push fixes", and on every feature branch before it is merged or its PR is opened, unless the change is trivial (a version bump, a typo) or the user says to skip it.
 argument-hint: "<PR number> | --branch <branch> [--base <ref>]"
 ---
 

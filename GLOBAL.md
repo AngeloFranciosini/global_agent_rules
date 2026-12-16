@@ -30,22 +30,22 @@ Run `agentctl context` in your working directory. It lists the project, the rule
   - Download only papers you can legitimately get (open access, preprints, or the user's own access). Never put the archive in the repo.
 - Only clean up what you or your subagents created. `agentctl gc` drops claims of dead agents and lists unused worktrees. Ask the user before you remove one you didn't create.
 
-## 3. Experimental work: one feature, one branch
+## 3. One feature, one branch
 
-Experimental work means:
+Every feature gets its own branch and a `pr-review-loop` review (step 5), in every project, experimental or not. Experimental work also gets a literature review when relevant and a scientific review (steps 2 and 3). Experimental work means:
 - everything under `~/personal_projects`;
 - in `~/work_projects`: `exp/*` branches, experimental directories (such as `<repo>_experimental`), and anything the user calls experimental.
 
 For each new feature:
 
-1. **Branch, worktree, claim.** Use one feature branch per feature (`feat/<slug>`). In personal projects, branch off `main`. In work projects, branch off the experimental branch you are working from, unless the user names another base. Work in `agentctl worktree feat/<slug> --base <base>`, then run `agentctl claim feat/<slug> "<one-line goal>"`.
-2. **Literature review, when relevant.** It is relevant for a new method, algorithm, model, physical or statistical claim, or anything with prior art. Delegate it to a subagent and save it to the literature archive (section 2) as `<level>/literature/<repo>/<slug>/literature.md`, with the papers it downloads next to it and listed in the archive's `index.md`. It covers the state of the art, the closest prior work, the baselines to beat, known pitfalls, and what all this means for the plan. Cite links or DOIs. Never invent a reference, and mark any you could not verify.
-3. **Scientific review** before running anything (section 4).
+1. **Branch, worktree, claim.** Use one feature branch per feature (`feat/<slug>`). In personal projects, branch off `main`. In work projects, branch off the branch you are working from (the experimental branch in experimental work), unless the user names another base. Work in `agentctl worktree feat/<slug> --base <base>`, then run `agentctl claim feat/<slug> "<one-line goal>"`.
+2. **Literature review, in experimental work, when relevant.** It is relevant for a new method, algorithm, model, physical or statistical claim, or anything with prior art. Delegate it to a subagent and save it to the literature archive (section 2) as `<level>/literature/<repo>/<slug>/literature.md`, with the papers it downloads next to it and listed in the archive's `index.md`. It covers the state of the art, the closest prior work, the baselines to beat, known pitfalls, and what all this means for the plan. Cite links or DOIs. Never invent a reference, and mark any you could not verify.
+3. **Scientific review, in experimental work,** before running anything (section 4).
 4. **Implement** it with tests.
-5. **Review with the `pr-review-loop` skill** (Codex, Gemini and Copilot: read `~/agent_rules/skills/pr-review-loop/SKILL.md` and follow it).
+5. **Review with the `pr-review-loop` skill**, on every branch (Codex, Gemini and Copilot: read `~/agent_rules/skills/pr-review-loop/SKILL.md` and follow it). Skip it only when the change is trivial, such as a version bump, a typo or a formatting-only change, or when the user says to. When you skip it, say so and why in the PR description, or tell the user.
    - Add the **math reviewer** role when the diff implements or changes math: derivations, estimators, numerical schemes, reconstruction or signal processing, physics models, losses, or statistics.
    - **Personal projects:** push the branch, open a PR, and run the loop on it. Once the loop converges and the tests pass, merge into `main`, following the repo's merge style. If the user hasn't approved merges for this task, ask before merging.
-   - **Work projects:** run the loop in branch mode, which needs no PR and pushes nothing. Then open the PR as a draft unless the user says otherwise. In the description, summarize the literature review, the scientific review and the loop's outcome.
+   - **Work projects:** run the loop in branch mode, which needs no PR and pushes nothing. Then open the PR as a draft unless the user says otherwise. In the description, summarize the loop's outcome and, in experimental work, the literature review and the scientific review.
 6. **Clean up** as in section 2.
 
 ## 4. Scientific review before any experiment
