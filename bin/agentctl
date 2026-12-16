@@ -21,6 +21,9 @@ from pathlib import Path
 HOME = Path.home()
 RULES_ROOT = HOME / "agent_rules"
 LEVELS = ("work_projects", "personal_projects")  # the folders under ~ that hold your repos
+# ~/agent_rules is managed as this personal project, with its tmp in ~/personal_projects/tmp. A repo at
+# ~/personal_projects/agent_rules would be taken for it.
+SELF = ("personal_projects", "agent_rules")
 AGENT_RE = re.compile(r"(?:^|[/@])(claude|codex|gemini|copilot|agy|antigravity)(?:[-._/]|$)")
 SCRATCHPAD_RE = re.compile(r"/tmp/claude-\d+/")  # Claude Code's per-session scratchpad root
 MEMORY_ROOT = RULES_ROOT / "memory"  # global memory (GLOBAL.md section 7)
@@ -45,6 +48,8 @@ def project_of(path):
         common = git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
         root = Path(common).parent if common and common.endswith("/.git") else Path(top)
         sub = path.relative_to(top)
+    if root == RULES_ROOT.resolve():
+        return {"level": SELF[0], "repo": SELF[1], "root": RULES_ROOT, "sub": sub, "branch": branch}
     try:
         rel = root.relative_to(HOME).parts
     except ValueError:
@@ -58,7 +63,8 @@ def project_of(path):
         repo, sub = rel[2], Path()
     elif not top:
         sub = Path(*rel[2:]) if len(rel) > 2 else Path()
-    return {"level": level, "repo": repo, "root": HOME / level / repo, "sub": sub, "branch": branch}
+    root = RULES_ROOT if (level, repo) == SELF else HOME / level / repo
+    return {"level": level, "repo": repo, "root": root, "sub": sub, "branch": branch}
 
 
 def rules_files(p):
@@ -161,7 +167,7 @@ def link_claude_memory(p, cwd):
         if d.is_symlink():
             if linked_to(d, target):
                 return []
-            if is_within(d, RULES_ROOT):
+            if d.exists() and is_within(d, RULES_ROOT):  # a dangling link (a moved memory dir) is relinked
                 return [(d, f"already linked to {os.path.realpath(d)}, a path with the same key")]
             d.unlink()
         elif d.is_dir():

@@ -116,7 +116,7 @@ agent_rules/
 ├── GLOBAL.md                  rules for every agent
 ├── memory/                    global memory (MEMORY.md index + one file per fact)
 ├── work_projects/<repo>/      your rules and memory for work projects (my_app is an example)
-├── personal_projects/<repo>/  your rules and memory for personal projects
+├── personal_projects/<repo>/  your rules and memory for personal projects (agent_rules itself included)
 ├── skills/pr-review-loop/     example skill: reviewer ↔ code owner review loop
 ├── bin/agentctl               coordination helper
 ├── claude/CLAUDE.md           linked to ~/.claude/CLAUDE.md

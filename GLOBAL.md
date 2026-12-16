@@ -8,7 +8,7 @@ Run `agentctl context` in your working directory. It lists the project, the rule
 
 ## 1. Rules files and precedence
 
-- Global rules live in `~/agent_rules/GLOBAL.md`. Personal project-specific rules live in `~/agent_rules/<path relative to ~>/RULES.md`, mirroring the project's path. For example, `~/agent_rules/work_projects/my_app/RULES.md` covers `~/work_projects/my_app` and everything below it, and `~/agent_rules/personal_projects/RULES.md` covers all personal projects. A deeper file refines a shallower one.
+- Global rules live in `~/agent_rules/GLOBAL.md`. Personal project-specific rules live in `~/agent_rules/<path relative to ~>/RULES.md`, mirroring the project's path. For example, `~/agent_rules/work_projects/my_app/RULES.md` covers `~/work_projects/my_app` and everything below it, and `~/agent_rules/personal_projects/RULES.md` covers all personal projects. A deeper file refines a shallower one. `~/agent_rules` itself counts as the personal project `agent_rules`: its rules are in `~/agent_rules/personal_projects/agent_rules/RULES.md` and its tmp dir is `~/personal_projects/tmp/agent_rules/`.
 - **Precedence on conflict:** tracked rules in the repo (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `CONTRIBUTING.md`, ...) win. Next come the `~/agent_rules` project files, deepest first, and then this file. When rules don't conflict, follow all of them. When you resolve a conflict, tell the user which rule you followed.
 - **No untracked agent rules files in project folders.** Write a new personal rule for a project to `~/agent_rules/<path>/RULES.md`, never into the repo. If you find an untracked rules file in a project (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `GEMINI.md`, `CLAUDE_*.md`, ...), move its content into `~/agent_rules` and tell the user. Runtime state such as `.claude/scheduled_tasks.lock` is not a rules file.
 - Pass the relevant rules on when you brief a subagent or another agent.
@@ -44,7 +44,7 @@ For each new feature:
 4. **Implement** it with tests.
 5. **Review with the `pr-review-loop` skill**, on every branch (Codex, Gemini and Copilot: read `~/agent_rules/skills/pr-review-loop/SKILL.md` and follow it). Skip it only when the change is trivial, such as a version bump, a typo or a formatting-only change, or when the user says to. When you skip it, say so and why in the PR description, or tell the user.
    - Add the **math reviewer** role when the diff implements or changes math: derivations, estimators, numerical schemes, reconstruction or signal processing, physics models, losses, or statistics.
-   - **Personal projects:** push the branch, open a PR, and run the loop on it. Once the loop converges and the tests pass, merge into `main`, following the repo's merge style. If the user hasn't approved merges for this task, ask before merging.
+   - **Personal projects:** push the branch, open a PR, and run the loop on it. Once the loop converges and the tests pass, merge it in the repo's merge style only when the project's rules or the user say so; otherwise leave the PR open for review.
    - **Work projects:** run the loop in branch mode, which needs no PR and pushes nothing. Then open the PR as a draft unless the user says otherwise. In the description, summarize the loop's outcome and, in experimental work, the literature review and the scientific review.
 6. **Clean up** as in section 2.
 
